@@ -30,7 +30,7 @@ const BAR_COLORS = [
 const STORE_KEY = 'TreeSynthSettings_v1';
 function saveSettings() {
   const speeds = dataSynths.map(ds => Math.round(ds.speed));
-  const mutes = dataSynths.map(ds => !!ds.muted);
+  const mutes  = dataSynths.map(ds => !!ds.muted);
   const payload = { speeds, mutes };
   try { localStorage.setItem(STORE_KEY, JSON.stringify(payload)); } catch(e) {}
 }
@@ -41,6 +41,17 @@ function loadSettings() {
     return JSON.parse(raw);
   } catch(e) { return null; }
 }
+
+// ---- Image output state ----
+let imageOutputEnable = true;       // if false, spacebar does nothing
+let imageCaptureActive = false;     // currently capturing frames
+let imageCaptureDone   = false;     // completed once (one-time only)
+let captureFPS = 60;                // resolved at capture start
+let captureTotalFrames = 0;
+let captureFrameCount  = 0;
+
+// Duration for capture (seconds)
+const CAPTURE_SECONDS = 60;
 
 function preload() {
   dataSynths = [
@@ -64,7 +75,7 @@ function setup() {
   if (s && Array.isArray(s.speeds) && Array.isArray(s.mutes)) {
     for (let i = 0; i < dataSynths.length; i++) {
       if (typeof s.speeds[i] === 'number') dataSynths[i].speed = Math.max(SPEED_MIN, s.speeds[i]);
-      if (typeof s.mutes[i] === 'boolean') dataSynths[i].muted = s.mutes[i];
+      if (typeof s.mutes[i]  === 'boolean') dataSynths[i].muted = s.mutes[i];
     }
   }
 }
@@ -98,7 +109,7 @@ function draw() {
     const barW = width - barX - pad;
     drawProgressBar(barX, y + barYOffset - barH / 2, barW, barH, progress, BAR_COLORS[i % BAR_COLORS.length]);
 
-    // Speed label
+    // Speed label (+ mute mark)
     textAlign(RIGHT, CENTER);
     fill(230);
     textSize(28);
@@ -111,10 +122,25 @@ function draw() {
 
   handleHeldSpeedKeys();
 
+  // Messages
   textAlign(CENTER, CENTER);
   textSize(48);
   fill(220);
-  if (!playing) text('Press mouse to play', width / 2, height / 2 + 80);
+  if (!playing) {
+    text('Press mouse to play', width / 2, height / 2 + 80);
+  } else {
+    if (imageOutputEnable && !imageCaptureActive && !imageCaptureDone) {
+      text('Press SPACE to output images', width / 2, height / 2 + 80);
+    }
+    if (imageCaptureDone) {
+      text('Output done', width / 2, height / 2 + 80);
+    }
+  }
+
+  // If capturing, save one PNG per frame
+  if (imageCaptureActive) {
+    captureOneFramePNG();
+  }
 }
 
 function drawProgressBar(x, y, w, h, t, rgb) {
@@ -139,8 +165,9 @@ function mousePressed() {
   }
 }
 
-// Speed and mute controls
+// Speed, mute, and spacebar capture
 function keyPressed() {
+  // Speed controls mapping
   const mapSpeed = [
     ['1','2'], ['3','4'], ['5','6'], ['7','8'], ['9','0']
   ];
@@ -149,10 +176,16 @@ function keyPressed() {
     if (key === up)   { adjustSynthSpeed(i,  SPEED_STEP); saveSettings(); }
   });
 
+  // Mute toggles: a,s,d,f,g
   const mKeys = ['a','s','d','f','g'];
   mKeys.forEach((k, i) => {
     if (key === k || key === k.toUpperCase()) { toggleMute(i); saveSettings(); }
   });
+
+  // Spacebar: trigger per-frame PNG capture (only if allowed & playing)
+  if ((key === ' ' || keyCode === 32) && playing && imageOutputEnable && !imageCaptureActive && !imageCaptureDone) {
+    startImageCapturePNG();
+  }
 }
 
 function handleHeldSpeedKeys() {
@@ -177,6 +210,38 @@ function adjustSynthSpeed(i, d) {
 function toggleMute(i) {
   const ds = dataSynths[i];
   if (ds) ds.muted = !ds.muted;
+}
+
+// ---- Image capture: individual PNGs named TreeSynth_0001.png, ... ----
+function startImageCapturePNG() {
+  imageCaptureActive = true;
+  imageCaptureDone = false;
+
+  // Resolve capture FPS from current frameRate; fallback to 60
+  let fr = Math.round(frameRate());
+  if (!isFinite(fr) || fr <= 0) fr = 60;
+  captureFPS = fr;
+
+  captureTotalFrames = Math.max(1, Math.round(captureFPS * CAPTURE_SECONDS));
+  captureFrameCount = 0;
+
+  // Prevent multiple runs
+  imageOutputEnable = false;
+}
+
+function captureOneFramePNG() {
+  // Build filename with 4-digit padding
+  const idx = captureFrameCount + 1;
+  const name = `TreeSynth_${String(idx).padStart(4, '0')}`;
+  // Save this frame as PNG
+  saveCanvas(name, 'png');
+
+  captureFrameCount++;
+
+  if (captureFrameCount >= captureTotalFrames) {
+    imageCaptureActive = false;
+    imageCaptureDone   = true;
+  }
 }
 
 // ===================== DataSynth =====================
