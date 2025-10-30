@@ -11,29 +11,44 @@ let lastRepeatMs = 0;
 // Visual layout
 const W = 1080, H = 1920;
 const pad = 48;
-const lineH = 140;        // spacing between trees
+const lineH = 140;
 const barH = 14;
 const nameX = pad;
-const barLeftOffset = 20; // bar starts ~20px left of label
-const barYOffset = 34;    // bar underneath label
+const barLeftOffset = 20;
+const barYOffset = 34;
 
 // Soft RGB colors for progress bars
 const BAR_COLORS = [
-  [155, 143, 207], // soft purple
-  [207, 143, 197], // soft magenta
-  [143, 199, 232], // light blue
-  [213, 143, 114], // orange-red 
-  [144, 183, 159]  // sage
+  [155, 143, 207],
+  [207, 143, 197],
+  [143, 199, 232],
+  [213, 143, 114],
+  [144, 183, 159]
 ];
 
+// ---- Persistence ----
+const STORE_KEY = 'TreeSynthSettings_v1';
+function saveSettings() {
+  const speeds = dataSynths.map(ds => Math.round(ds.speed));
+  const mutes = dataSynths.map(ds => !!ds.muted);
+  const payload = { speeds, mutes };
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(payload)); } catch(e) {}
+}
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch(e) { return null; }
+}
+
 function preload() {
-  // Create synths with default per-synth speed = 200 r/s
   dataSynths = [
-    new DataSynth('alder.csv').SetFreqRange(10, 500).SetVelocity(0.3).SetDuration(0.4),
-    new DataSynth('aspen.csv').SetFreqRange(400, 300).SetVelocity(0.3).SetDuration(0.4),
-    new DataSynth('maple.csv').SetFreqRange(200, 1600).SetVelocity(0.3).SetDuration(0.4),
-    new DataSynth('cedar.csv').SetFreqRange(600, 500).SetVelocity(0.3).SetDuration(0.4),
-    new DataSynth('tulip.csv').SetFreqRange(800, 1000).SetVelocity(0.3).SetDuration(0.4),
+    new DataSynth('alder.csv').SetFreqRange(10, 300).SetVelocity(0.3).SetDuration(0.6),
+    new DataSynth('aspen.csv').SetFreqRange(300, 100).SetVelocity(0.3).SetDuration(0.3),
+    new DataSynth('maple.csv').SetFreqRange(300, 200).SetVelocity(0.5).SetDuration(0.4),
+    new DataSynth('cedar.csv').SetFreqRange(150, 300).SetVelocity(0.4).SetDuration(0.4),
+    new DataSynth('tulip.csv').SetFreqRange(100, 350).SetVelocity(0.3).SetDuration(0.3),
   ];
   for (let ds of dataSynths) ds.Load();
 }
@@ -43,15 +58,23 @@ function setup() {
   textFont('monospace');
   textAlign(LEFT, CENTER);
   for (let ds of dataSynths) ds.initSynth();
+
+  // Restore saved settings
+  const s = loadSettings();
+  if (s && Array.isArray(s.speeds) && Array.isArray(s.mutes)) {
+    for (let i = 0; i < dataSynths.length; i++) {
+      if (typeof s.speeds[i] === 'number') dataSynths[i].speed = Math.max(SPEED_MIN, s.speeds[i]);
+      if (typeof s.mutes[i] === 'boolean') dataSynths[i].muted = s.mutes[i];
+    }
+  }
 }
 
 function draw() {
   background(0);
 
-  // Per-synth time stepping
   if (playing) {
     const now = millis();
-    for (let ds of dataSynths) ds.Update(now); // advances at its own speed
+    for (let ds of dataSynths) ds.Update(now);
   }
 
   // Title
@@ -60,41 +83,38 @@ function draw() {
   textAlign(LEFT, CENTER);
   text('BioSymphonic TreeSynth', pad, pad + 8);
 
-  // Dataset rows with progress bars
+  // Tree rows
   textSize(36);
   const startY = pad + 8 + 90;
   for (let i = 0; i < dataSynths.length; i++) {
     const ds = dataSynths[i];
     const y = startY + i * lineH;
 
-    // label
     fill(200);
     text(ds.displayName(), nameX, y);
 
-    // progress bar under label
-    const progress = ds.progressRatio(); // 0..1
+    const progress = ds.progressRatio();
     const barX = Math.max(0, nameX - barLeftOffset);
     const barW = width - barX - pad;
     drawProgressBar(barX, y + barYOffset - barH / 2, barW, barH, progress, BAR_COLORS[i % BAR_COLORS.length]);
 
-    // speed text: integer, aligned with label line (higher)
+    // Speed label
     textAlign(RIGHT, CENTER);
     fill(230);
     textSize(28);
-    text(`Speed = ${Math.round(ds.speed)}`, barX + barW, y);
+    const speedStr = `Speed = ${Math.round(ds.speed)}`;
+    const rightX = barX + barW;
+    if (ds.muted) text('M', rightX - textWidth(speedStr) - 28, y);
+    text(speedStr, rightX, y);
     textAlign(LEFT, CENTER);
   }
 
-  // Held-key speed adjust
   handleHeldSpeedKeys();
 
-  // Start prompt (no stop message)
-  if (!playing) {
-    textAlign(CENTER, CENTER);
-    textSize(48);
-    fill(220);
-    text('Press mouse to play', width / 2, height / 2 + 80);
-  }
+  textAlign(CENTER, CENTER);
+  textSize(48);
+  fill(220);
+  if (!playing) text('Press mouse to play', width / 2, height / 2 + 80);
 }
 
 function drawProgressBar(x, y, w, h, t, rgb) {
@@ -103,97 +123,80 @@ function drawProgressBar(x, y, w, h, t, rgb) {
   rect(x, y, w, h, 4);
   noStroke();
   fill(rgb[0], rgb[1], rgb[2]);
-  const fw = constrain(t, 0, 1) * w;
-  rect(x, y, fw, h, 4);
+  rect(x, y, constrain(t, 0, 1) * w, h, 4);
 }
 
-// Click once to start (no toggle stop)
+// Click toggles Play/Pause
 function mousePressed() {
   if (!playing) {
-    userStartAudio();                    // ensure audio context is running
+    userStartAudio();
     const now = millis();
     for (let ds of dataSynths) ds.primeClock(now);
     lastRepeatMs = now;
     playing = true;
+  } else {
+    playing = false;
   }
 }
 
-// Single-tap adjustments
+// Speed and mute controls
 function keyPressed() {
-  // Alder (index 0): 1/2
-  if (key === '1') adjustSynthSpeed(0, -SPEED_STEP);
-  if (key === '2') adjustSynthSpeed(0,  +SPEED_STEP);
+  const mapSpeed = [
+    ['1','2'], ['3','4'], ['5','6'], ['7','8'], ['9','0']
+  ];
+  mapSpeed.forEach(([down, up], i) => {
+    if (key === down) { adjustSynthSpeed(i, -SPEED_STEP); saveSettings(); }
+    if (key === up)   { adjustSynthSpeed(i,  SPEED_STEP); saveSettings(); }
+  });
 
-  // Aspen (index 1): 3/4
-  if (key === '3') adjustSynthSpeed(1, -SPEED_STEP);
-  if (key === '4') adjustSynthSpeed(1,  +SPEED_STEP);
-
-  // Maple (index 2): 5/6
-  if (key === '5') adjustSynthSpeed(2, -SPEED_STEP);
-  if (key === '6') adjustSynthSpeed(2,  +SPEED_STEP);
-
-  // Cedar (index 3): 7/8
-  if (key === '7') adjustSynthSpeed(3, -SPEED_STEP);
-  if (key === '8') adjustSynthSpeed(3,  +SPEED_STEP);
-
-  // Tulip (index 4): 9/0
-  if (key === '9') adjustSynthSpeed(4, -SPEED_STEP);
-  if (key === '0') adjustSynthSpeed(4,  +SPEED_STEP);
+  const mKeys = ['a','s','d','f','g'];
+  mKeys.forEach((k, i) => {
+    if (key === k || key === k.toUpperCase()) { toggleMute(i); saveSettings(); }
+  });
 }
 
-// Held repeat adjustments (every REPEAT_INTERVAL_MS)
 function handleHeldSpeedKeys() {
   const now = millis();
   if (now - lastRepeatMs < REPEAT_INTERVAL_MS) return;
-
   let adjusted = false;
-
-  if (keyIsDown(49)) { adjustSynthSpeed(0, -SPEED_STEP); adjusted = true; } // '1'
-  if (keyIsDown(50)) { adjustSynthSpeed(0,  +SPEED_STEP); adjusted = true; } // '2'
-
-  if (keyIsDown(51)) { adjustSynthSpeed(1, -SPEED_STEP); adjusted = true; } // '3'
-  if (keyIsDown(52)) { adjustSynthSpeed(1,  +SPEED_STEP); adjusted = true; } // '4'
-
-  if (keyIsDown(53)) { adjustSynthSpeed(2, -SPEED_STEP); adjusted = true; } // '5'
-  if (keyIsDown(54)) { adjustSynthSpeed(2,  +SPEED_STEP); adjusted = true; } // '6'
-
-  if (keyIsDown(55)) { adjustSynthSpeed(3, -SPEED_STEP); adjusted = true; } // '7'
-  if (keyIsDown(56)) { adjustSynthSpeed(3,  +SPEED_STEP); adjusted = true; } // '8'
-
-  if (keyIsDown(57)) { adjustSynthSpeed(4, -SPEED_STEP); adjusted = true; } // '9'
-  if (keyIsDown(48)) { adjustSynthSpeed(4,  +SPEED_STEP); adjusted = true; } // '0'
-
-  if (adjusted) lastRepeatMs = now;
+  const keys = [
+    [49,50],[51,52],[53,54],[55,56],[57,48]
+  ];
+  keys.forEach(([down, up], i) => {
+    if (keyIsDown(down)) { adjustSynthSpeed(i, -SPEED_STEP); adjusted = true; }
+    if (keyIsDown(up))   { adjustSynthSpeed(i,  SPEED_STEP); adjusted = true; }
+  });
+  if (adjusted) { lastRepeatMs = now; saveSettings(); }
 }
 
-function adjustSynthSpeed(index, delta) {
-  const ds = dataSynths[index];
-  if (!ds) return;
-  ds.speed = Math.max(SPEED_MIN, ds.speed + delta);
+function adjustSynthSpeed(i, d) {
+  const ds = dataSynths[i];
+  if (ds) ds.speed = Math.max(SPEED_MIN, ds.speed + d);
+}
+
+function toggleMute(i) {
+  const ds = dataSynths[i];
+  if (ds) ds.muted = !ds.muted;
 }
 
 // ===================== DataSynth =====================
 class DataSynth {
   constructor(csvPath) {
     this.srcPath = csvPath;
-    this.table = null;         // p5.Table
-    this.synth = null;         // p5.MonoSynth
-
+    this.table = null;
+    this.synth = null;
     this.minVal = null;
     this.maxVal = null;
     this.dataColIdx = -1;
-
     this.fOutLo = 200;
     this.fOutHi = 800;
     this.velocity = 0.3;
     this.duration = 0.4;
-
     this.rowIdx = 0;
-
-    // Per-synth timing
-    this.speed = 200.0;        // rows/sec default for all
+    this.speed = 200.0;
     this._lastStepMs = 0;
     this._carryMs = 0;
+    this.muted = false;
   }
 
   Load() {
@@ -223,17 +226,12 @@ class DataSynth {
     }
   }
 
-  primeClock(nowMs) {
-    this._lastStepMs = nowMs;
-    this._carryMs = 0;
-  }
+  primeClock(nowMs) { this._lastStepMs = nowMs; this._carryMs = 0; }
 
   Update(nowMs) {
     if (!this.table || this.dataColIdx === -1) return;
-
     const rps = Math.max(this.speed, SPEED_MIN);
-    const interval = 1000 / rps; // ms per row
-
+    const interval = 1000 / rps;
     let elapsed = (this._lastStepMs === 0 ? 0 : nowMs - this._lastStepMs) + this._carryMs;
     while (elapsed >= interval) {
       this.StepAndPlay();
@@ -264,19 +262,14 @@ class DataSynth {
   StepAndPlay() {
     const n = this.rowCount();
     if (!this.table || n === 0 || this.dataColIdx === -1) return;
-
     if (this.rowIdx >= n) this.rowIdx = 0;
-
     const v = Number(this.table.get(this.rowIdx, this.dataColIdx));
     if (!isNaN(v)) {
-      const inMin = (this.minVal != null) ? this.minVal : 0;
-      const inMax = (this.maxVal != null && this.maxVal !== this.minVal)
-        ? this.maxVal
-        : (inMin + 1e-6);
+      const inMin = this.minVal ?? 0;
+      const inMax = (this.maxVal !== this.minVal) ? this.maxVal : (inMin + 1e-6);
       const freq = map(v, inMin, inMax, this.fOutLo, this.fOutHi);
-      this.synth.play(freq, this.velocity, 0, this.duration);
+      if (!this.muted) this.synth.play(freq, this.velocity, 0, this.duration);
     }
-
-    this.rowIdx = (this.rowIdx + 1) % n; // loop
+    this.rowIdx = (this.rowIdx + 1) % n;
   }
 }
