@@ -43,7 +43,7 @@ function loadSettings() {
 }
 
 // ---- Image output state ----
-let imageOutputEnable = true;       // if false, spacebar does nothing
+let imageOutputEnable = false;       // if false, spacebar does nothing
 let imageCaptureActive = false;     // currently capturing frames
 let imageCaptureDone   = false;     // completed once (one-time only)
 let captureFPS = 60;                // resolved at capture start
@@ -56,10 +56,10 @@ const CAPTURE_SECONDS = 60;
 function preload() {
   dataSynths = [
     new DataSynth('alder.csv').SetFreqRange(10, 300).SetVelocity(0.3).SetDuration(0.6),
-    new DataSynth('aspen.csv').SetFreqRange(300, 100).SetVelocity(0.3).SetDuration(0.3),
-    new DataSynth('maple.csv').SetFreqRange(300, 200).SetVelocity(0.5).SetDuration(0.4),
-    new DataSynth('cedar.csv').SetFreqRange(150, 300).SetVelocity(0.4).SetDuration(0.4),
-    new DataSynth('tulip.csv').SetFreqRange(100, 350).SetVelocity(0.3).SetDuration(0.3),
+    new DataSynth('aspen.csv').SetFreqRange(220, 10).SetVelocity(0.3).SetDuration(0.3),
+    new DataSynth('maple.csv').SetFreqRange(240, 10).SetVelocity(0.5).SetDuration(0.4),
+    new DataSynth('cedar.csv').SetFreqRange(10, 300).SetVelocity(0.4).SetDuration(0.4),
+    new DataSynth('tulip.csv').SetFreqRange(10, 300).SetVelocity(0.3).SetDuration(0.3),
   ];
   for (let ds of dataSynths) ds.Load();
 }
